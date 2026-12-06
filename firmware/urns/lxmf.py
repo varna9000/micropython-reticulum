@@ -327,7 +327,14 @@ class LXMessage:
         if self.timestamp is None:
             self.timestamp = _unix_now()
 
-        payload = [self.timestamp, self.title, self.content, self.fields]
+        # Reference LXMF encodes timestamp as msgpack float64 (0xCB); strict
+        # clients (e.g. ReTiCA / ReticaMsgr on iOS) reject uint32 timestamps.
+        # Float64 encodes exact integer seconds to IEEE-754 double without
+        # losing precision on 32-bit-float MicroPython ports.
+        ts_wire = (umsgpack.Float64(self.timestamp)
+                   if isinstance(self.timestamp, int) and not isinstance(self.timestamp, bool)
+                   else self.timestamp)
+        payload = [ts_wire, self.title, self.content, self.fields]
 
         # Compute message hash (message_id)
         hashed_part = b""

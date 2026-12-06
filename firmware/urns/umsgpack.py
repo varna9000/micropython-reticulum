@@ -18,6 +18,34 @@ class Ext:
         return isinstance(other, Ext) and self.type == other.type and self.data == other.data
 
 
+class Float64:
+    """Exact IEEE-754 float64 value for msgpack 0xCB encoding from an int or float.
+    Avoids 32-bit float precision loss on MicroPython ESP32 (where float has only
+    24 bits of significand and rounds 2026 Unix timestamps to ~128 s steps)."""
+    def __init__(self, value):
+        self.value = value
+
+    def pack_bytes(self):
+        v = self.value
+        if isinstance(v, int) and not isinstance(v, bool):
+            if v == 0:
+                return b'\xcb\x00\x00\x00\x00\x00\x00\x00\x00'
+            sign = 1 << 63 if v < 0 else 0
+            a = -v if v < 0 else v
+            e = -1
+            t = a
+            while t:
+                t >>= 1
+                e += 1
+            exp = e + 1023
+            if e <= 52:
+                frac = (a << (52 - e)) & ((1 << 52) - 1)
+            else:
+                frac = (a >> (e - 52)) & ((1 << 52) - 1)
+            return b'\xcb' + (sign | (exp << 52) | frac).to_bytes(8, "big")
+        return b'\xcb' + struct.pack(">d", float(v))
+
+
 def packb(obj):
     """Serialize object to msgpack bytes"""
     if obj is None:
@@ -28,6 +56,9 @@ def packb(obj):
 
     elif obj is False:
         return b'\xc2'
+
+    elif isinstance(obj, Float64):
+        return obj.pack_bytes()
 
     elif isinstance(obj, int):
         if 0 <= obj <= 0x7f:
